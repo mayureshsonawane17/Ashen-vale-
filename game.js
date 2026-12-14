@@ -805,6 +805,7 @@ const BG_IMG = new Image();
       if (this.dead) return;
       this.at += dt;
       this.flash -= dt;
+      if (this.tele) this.tele.t = Math.max(0, this.tele.t - dt);
       if (this.displayHp === undefined) this.displayHp = this.hp;
       if (this.displayHp > this.hp) this.displayHp = Math.max(this.hp, this.displayHp - dt * 10);
       for (const k in this.cd) this.cd[k] -= dt;
@@ -915,10 +916,20 @@ const BG_IMG = new Image();
       this.tele = { t, max: t, col: col || '#ff5050', box };
       yield t;
       this.tele = null;
+      var cfg = WARDEN_ANIMS[anim];
+      if (cfg && !cfg.loop && cfg.frames && cfg.frames.length > 1) {
+        this.at = 1 / (cfg.rate || 6);
+      }
     }
     *land() {
+      var wasAir = this.flying || this.y < GROUND_Y - 4;
       this.flying = false;
+      if (wasAir) this.setAnim('jump');
       while (this.y < GROUND_Y - 2) yield 0.05;
+      if (wasAir) {
+        this.setAnim('land');
+        yield 0.16;
+      }
     }
     *rise(h = 85) {
       this.flying = true;
@@ -2337,7 +2348,7 @@ function buildWorld() {
     var p = player;
     var pcx = p.x + p.w / 2, ecx = e.x + e.w / 2;
     if (e.flash > 0) e.flash -= dt;
-    e.anim = (e.anim || 0) + dt;
+    if (e.type !== 'boss2') e.anim = (e.anim || 0) + dt;
 
     if (e.type === 'slime') {
       if (e.squashT > 0) e.squashT -= dt;
@@ -4461,23 +4472,24 @@ function buildWorld() {
     var animKey = (e && typeof e.anim === 'string') ? e.anim : 'idle';
     var animCfg = WARDEN_ANIMS[animKey] || WARDEN_ANIMS['idle'];
     if (animKey === 'idle' && e && e.flying) animCfg = WARDEN_ANIMS['hover'];
-    if (animKey === 'idle' && e && e.phase >= 4) animCfg = WARDEN_ANIMS['finalForm'];
-    if (animKey === 'fly' && e && e.phase >= 4) animCfg = WARDEN_ANIMS['finalForm'];
+    if ((animKey === 'idle' || animKey === 'hover') && e && e.phase >= 4) animCfg = WARDEN_ANIMS['finalForm'];
 
     var fCount = (animCfg && animCfg.frames) ? animCfg.frames.length : 1;
     var atTime = (e && typeof e.at === 'number') ? e.at : (e && typeof e.anim === 'number' ? e.anim : t);
     var fIdx = Math.floor(atTime * (animCfg.rate || 6));
-    if (animCfg && animCfg.loop) fIdx = fIdx % fCount;
+    if (e && e.tele && animCfg && !animCfg.loop) fIdx = 0;
+    else if (animCfg && animCfg.loop) fIdx = fIdx % fCount;
     else fIdx = Math.min(fIdx, fCount - 1);
     var frName = animCfg ? animCfg.frames[fIdx] : 'idle_0';
 
     var fr = (atlas && atlas[frName]) || (atlas && atlas['idle_0']) || { x: 0, y: 0, w: 40, h: 50, ox: 20, oy: 50 };
     var SCALE = 0.62;
+    var pulseY = (animCfg === WARDEN_ANIMS['finalForm']) ? (1 + Math.sin(t * 7) * 0.03) : 1;
     var face = (e && typeof e.face === 'number') ? e.face : -1;
     var ps = (e && e.ps) || (WARDEN_PHASES[e && e.phase] || WARDEN_PHASES[1]);
     var bossCol = (ps && ps.col) || '#b46cff';
 
-    ctx.scale(face * SCALE, SCALE);
+    ctx.scale(face * SCALE, SCALE * pulseY);
     ctx.shadowColor = bossCol;
     ctx.shadowBlur = ((e && e.phase >= 4) ? 20 : 12) + Math.sin(t * 8) * 6;
 
